@@ -1,4 +1,5 @@
 
+import { useEffect, useState } from "react";
 import { NavLink, useNavigate } from "react-router-dom";
 import {
   LayoutDashboard,
@@ -15,8 +16,68 @@ import {
 
 import styles from "./Sidebar.module.css";
 
+const API_BASE_URL = (
+  import.meta.env.VITE_API_URL ||
+  `http://${window.location.hostname}:5000/api`
+).replace(/\/$/, "");
+
 function Sidebar({ sidebarOpen, onClose }) {
   const navigate = useNavigate();
+
+  const [schoolName, setSchoolName] = useState("School Management");
+  const [schoolLogo, setSchoolLogo] = useState("");
+
+  // Load the saved school name and logo from the database.
+  useEffect(() => {
+    let active = true;
+
+    const loadSchoolProfile = async () => {
+      try {
+        const token = sessionStorage.getItem("adminToken");
+
+        if (!token) return;
+
+        const response = await fetch(`${API_BASE_URL}/profile`, {
+          method: "GET",
+          headers: {
+            Authorization: `Bearer ${token}`,
+          },
+        });
+
+        const result = await response.json().catch(() => ({}));
+
+        if (!response.ok || result.success === false) {
+          throw new Error("Unable to load school profile.");
+        }
+
+        const profile = result.data || {};
+
+        if (active) {
+          setSchoolName(
+            profile.school_name || "School Management"
+          );
+
+          setSchoolLogo(profile.logo || "");
+        }
+      } catch (error) {
+        console.error("Unable to load sidebar school profile:", error);
+      }
+    };
+
+    // Load profile when the sidebar opens.
+    loadSchoolProfile();
+
+    // Reload immediately after School Profile is saved.
+    window.addEventListener("schoolProfileUpdated", loadSchoolProfile);
+
+    return () => {
+      active = false;
+      window.removeEventListener(
+        "schoolProfileUpdated",
+        loadSchoolProfile
+      );
+    };
+  }, []);
 
   const menuItems = [
     { name: "Dashboard", path: "/dashboard", Icon: LayoutDashboard },
@@ -58,10 +119,25 @@ function Sidebar({ sidebarOpen, onClose }) {
       }`}
     >
       <div className={styles.brand}>
-        <div className={styles.brandIcon}>S</div>
+        <div className={styles.brandIcon}>
+          {schoolLogo ? (
+            <img
+              src={schoolLogo}
+              alt="School logo"
+              style={{
+                width: "100%",
+                height: "100%",
+                objectFit: "contain",
+                borderRadius: "inherit",
+              }}
+            />
+          ) : (
+            schoolName.charAt(0).toUpperCase()
+          )}
+        </div>
 
         <div className={styles.brandText}>
-          <h2>School Management</h2>
+          <h2>{schoolName}</h2>
           <span>ADMINISTRATION</span>
         </div>
 

@@ -1,3 +1,4 @@
+
 import { useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { studentLogin } from "../services/studentPortalApi";
@@ -6,7 +7,6 @@ import "./StudentLogin.css";
 function StudentLogin() {
   const navigate = useNavigate();
 
-  const [schoolCode, setSchoolCode] = useState("");
   const [admissionNumber, setAdmissionNumber] = useState("");
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
@@ -17,11 +17,10 @@ function StudentLogin() {
     e.preventDefault();
     setError("");
 
-    const normalizedSchoolCode = schoolCode.trim().toUpperCase();
     const normalizedAdmissionNumber = admissionNumber.trim();
 
-    if (!normalizedSchoolCode || !normalizedAdmissionNumber || !password) {
-      setError("Please enter your school code, admission number and password.");
+    if (!normalizedAdmissionNumber || !password) {
+      setError("Please enter your admission number and password.");
       return;
     }
 
@@ -29,7 +28,6 @@ function StudentLogin() {
       setLoading(true);
 
       const data = await studentLogin(
-        normalizedSchoolCode,
         normalizedAdmissionNumber,
         password
       );
@@ -90,23 +88,10 @@ function StudentLogin() {
             <div className="student-form-heading">
               <span>WELCOME BACK</span>
               <h2>Student Login</h2>
-              <p>Enter your school and account details to continue.</p>
+              <p>Enter your admission number and password to continue.</p>
             </div>
 
             <form onSubmit={handleLogin}>
-              <div className="student-form-group">
-                <label htmlFor="schoolCode">School Code</label>
-                <input
-                  id="schoolCode"
-                  type="text"
-                  placeholder="Enter your school code"
-                  value={schoolCode}
-                  onChange={(e) => setSchoolCode(e.target.value.toUpperCase())}
-                  autoComplete="off"
-                  required
-                />
-              </div>
-
               <div className="student-form-group">
                 <label htmlFor="admissionNumber">Admission Number</label>
                 <input
@@ -146,9 +131,17 @@ function StudentLogin() {
                 <Link to="/student-forgot-password">Forgot password?</Link>
               </div>
 
-              {error && <div className="student-login-error" role="alert">{error}</div>}
+              {error && (
+                <div className="student-login-error" role="alert">
+                  {error}
+                </div>
+              )}
 
-              <button type="submit" className="student-login-button" disabled={loading}>
+              <button
+                type="submit"
+                className="student-login-button"
+                disabled={loading}
+              >
                 {loading ? "Signing in..." : "Sign In"}
                 {!loading && <span>→</span>}
               </button>

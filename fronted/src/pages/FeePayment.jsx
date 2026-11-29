@@ -31,6 +31,7 @@ function FeePayment() {
     selectedClass,
     setSelectedClass,
     formData,
+    sessionLoaded,
     editingId,
     searchTerm,
     selectedStudent,
@@ -261,22 +262,29 @@ function FeePayment() {
                 <span className={styles.required}>*</span>
               </label>
 
-              <select
+              <input
                 id="academicSession"
                 name="academicSession"
+                type="text"
                 value={formData.academicSession}
-                onChange={(event) => {
-                  handleChange(event);
-                  setAdmissionSearch("");
-                  setSelectedClass("");
-                }}
+                placeholder={
+                  sessionLoaded
+                    ? "Academic session not configured"
+                    : "Loading from School Profile..."
+                }
+                readOnly
                 required
-                disabled={saving}
-              >
-                <option value="2025-2026">2025-2026</option>
-                <option value="2026-2027">2026-2027</option>
-                <option value="2027-2028">2027-2028</option>
-              </select>
+                disabled={
+                  saving ||
+                  !sessionLoaded ||
+                  !formData.academicSession
+                }
+                aria-readonly="true"
+              />
+
+              <small className={styles.helperText}>
+                Automatically loaded from School Profile.
+              </small>
             </div>
 
             <div className={styles.formGroup}>

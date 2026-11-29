@@ -1,11 +1,11 @@
+
 import { useCallback, useEffect, useMemo, useState } from "react";
 
-// Use Render's VITE_API_URL in production and localhost during local development.
+// Use the deployed backend URL in production.
 const API_BASE_URL = (
-  import.meta.env.VITE_API_URL || "http://localhost:5000/api"
+  import.meta.env.VITE_API_URL ||
+  `http://${window.location.hostname}:5000/api`
 ).replace(/\/$/, "");
-
-const PROFILE_STORAGE_KEY = "schoolManagementProfile";
 
 const EMPTY_FORM = {
   classId: "",
@@ -13,29 +13,29 @@ const EMPTY_FORM = {
 };
 
 function formatClassName(className, section) {
-  return section ? `${className} - Section ${section}` : className;
+  return section
+    ? `${className} - Section ${section}`
+    : className;
 }
 
-function getAcademicSession() {
-  try {
-    const savedProfile = localStorage.getItem(PROFILE_STORAGE_KEY);
+function getAcademicSession(profileData = {}) {
+  const session = String(
+    profileData.academic_session ||
+    profileData.academicSession ||
+    ""
+  ).trim();
 
-    if (!savedProfile) return "";
-
-    const profile = JSON.parse(savedProfile);
-    const session = String(profile.academicSession || "").trim();
-
-    return /^\d{4}-\d{4}$/.test(session) ? session : "";
-  } catch {
-    return "";
-  }
+  return /^\d{4}-\d{4}$/.test(session) ? session : "";
 }
 
 function mapFeeStructure(record) {
   return {
     id: record.id,
     classId: String(record.class_id),
-    className: formatClassName(record.class_name, record.section),
+    className: formatClassName(
+      record.class_name,
+      record.section
+    ),
     academicSession: record.academic_session || "",
     tuitionFee: Number(record.monthly_tuition_fee ?? 0),
   };
@@ -45,7 +45,9 @@ async function requestApi(path, options = {}) {
   const token = sessionStorage.getItem("adminToken");
 
   if (!token) {
-    throw new Error("Your session has expired. Please log in again.");
+    throw new Error(
+      "Your session has expired. Please log in again."
+    );
   }
 
   let response;
@@ -54,7 +56,9 @@ async function requestApi(path, options = {}) {
     response = await fetch(`${API_BASE_URL}${path}`, {
       ...options,
       headers: {
-        ...(options.body ? { "Content-Type": "application/json" } : {}),
+        ...(options.body
+          ? { "Content-Type": "application/json" }
+          : {}),
         ...options.headers,
         Authorization: `Bearer ${token}`,
       },
@@ -68,12 +72,15 @@ async function requestApi(path, options = {}) {
   const result = await response.json().catch(() => ({}));
 
   if (response.status === 401 || response.status === 403) {
-    throw new Error("Your session has expired. Please log in again.");
+    throw new Error(
+      "Your session has expired. Please log in again."
+    );
   }
 
   if (!response.ok || result.success === false) {
     throw new Error(
-      result.message || `Request failed with status ${response.status}.`
+      result.message ||
+      `Request failed with status ${response.status}.`
     );
   }
 
@@ -85,7 +92,7 @@ function useFeeStructure() {
   const [classes, setClasses] = useState([]);
   const [formData, setFormData] = useState(EMPTY_FORM);
   const [editingId, setEditingId] = useState(null);
-  const [academicSession, setAcademicSession] = useState(getAcademicSession);
+  const [academicSession, setAcademicSession] = useState("");
 
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -98,15 +105,36 @@ function useFeeStructure() {
     [academicSession]
   );
 
+  // Fetch the saved academic session directly from the backend.
+  const loadAcademicSession = useCallback(async () => {
+    try {
+      const result = await requestApi("/profile");
+
+      const profileData = result.data || {};
+
+      const session = getAcademicSession(profileData);
+
+      setAcademicSession(session);
+
+      return session;
+    } catch (err) {
+      setAcademicSession("");
+      throw err;
+    }
+  }, []);
+
+  // Load fee structures, classes and profile session.
   const loadData = useCallback(async () => {
     setLoading(true);
     setError("");
 
     try {
-      const [feeResult, classResult] = await Promise.all([
-        requestApi("/fee-structures"),
-        requestApi("/classes"),
-      ]);
+      const [feeResult, classResult, profileResult] =
+        await Promise.all([
+          requestApi("/fee-structures"),
+          requestApi("/classes"),
+          requestApi("/profile"),
+        ]);
 
       const feeRecords = Array.isArray(feeResult.data)
         ? feeResult.data
@@ -116,10 +144,17 @@ function useFeeStructure() {
         ? classResult.data
         : [];
 
+      const session = getAcademicSession(
+        profileResult.data || {}
+      );
+
       setFeeStructures(feeRecords.map(mapFeeStructure));
       setClasses(classRecords);
+      setAcademicSession(session);
     } catch (err) {
-      setError(err.message || "Unable to load fee structure data.");
+      setError(
+        err.message || "Unable to load fee structure data."
+      );
     } finally {
       setLoading(false);
     }
@@ -129,18 +164,30 @@ function useFeeStructure() {
     loadData();
   }, [loadData]);
 
-  // Keep the displayed session in sync with School Profile.
+  // Refresh the session when School Profile is saved.
   useEffect(() => {
-    const refreshSession = () => {
-      setAcademicSession(getAcademicSession());
+    const refreshSession = async () => {
+      try {
+        await loadAcademicSession();
+      } catch (err) {
+        setError(
+          err.message || "Unable to refresh academic session."
+        );
+      }
     };
 
-    window.addEventListener("storage", refreshSession);
+    window.addEventListener(
+      "schoolProfileUpdated",
+      refreshSession
+    );
 
     return () => {
-      window.removeEventListener("storage", refreshSession);
+      window.removeEventListener(
+        "schoolProfileUpdated",
+        refreshSession
+      );
     };
-  }, []);
+  }, [loadAcademicSession]);
 
   const handleChange = (event) => {
     const { name, value } = event.target;
@@ -169,9 +216,17 @@ function useFeeStructure() {
     setError("");
     setSuccessMessage("");
 
-    // Read the latest profile value before saving.
-    const currentSession = getAcademicSession();
-    setAcademicSession(currentSession);
+    // Verify the latest session directly from the database.
+    let currentSession;
+
+    try {
+      currentSession = await loadAcademicSession();
+    } catch (err) {
+      setError(
+        err.message || "Unable to verify academic session."
+      );
+      return;
+    }
 
     if (!/^\d{4}-\d{4}$/.test(currentSession)) {
       setError(
@@ -181,7 +236,8 @@ function useFeeStructure() {
     }
 
     const selectedClass = classes.find(
-      (item) => String(item.id) === String(formData.classId)
+      (item) =>
+        String(item.id) === String(formData.classId)
     );
 
     if (!selectedClass) {
@@ -194,7 +250,9 @@ function useFeeStructure() {
       !Number.isFinite(Number(formData.tuitionFee)) ||
       Number(formData.tuitionFee) < 0
     ) {
-      setError("Please enter a valid, non-negative monthly tuition fee.");
+      setError(
+        "Please enter a valid, non-negative monthly tuition fee."
+      );
       return;
     }
 
@@ -202,8 +260,6 @@ function useFeeStructure() {
       class_id: Number(selectedClass.id),
       academic_session: currentSession,
       monthly_tuition_fee: Number(formData.tuitionFee),
-
-      // Compatibility with the current backend validation/schema.
       admission_fee: 0,
       other_charges: 0,
     };
@@ -217,14 +273,18 @@ function useFeeStructure() {
           body: JSON.stringify(payload),
         });
 
-        setSuccessMessage("Fee structure updated successfully.");
+        setSuccessMessage(
+          "Fee structure updated successfully."
+        );
       } else {
         await requestApi("/fee-structures", {
           method: "POST",
           body: JSON.stringify(payload),
         });
 
-        setSuccessMessage("Fee structure saved successfully.");
+        setSuccessMessage(
+          "Fee structure saved successfully."
+        );
       }
 
       setFormData(EMPTY_FORM);
@@ -232,7 +292,9 @@ function useFeeStructure() {
 
       await loadData();
     } catch (err) {
-      setError(err.message || "Unable to save the fee structure.");
+      setError(
+        err.message || "Unable to save the fee structure."
+      );
     } finally {
       setSaving(false);
     }
@@ -266,7 +328,9 @@ function useFeeStructure() {
       });
 
       setFeeStructures((previous) =>
-        previous.filter((structure) => structure.id !== id)
+        previous.filter(
+          (structure) => structure.id !== id
+        )
       );
 
       if (editingId === id) {
@@ -274,9 +338,13 @@ function useFeeStructure() {
         setEditingId(null);
       }
 
-      setSuccessMessage("Fee structure deleted successfully.");
+      setSuccessMessage(
+        "Fee structure deleted successfully."
+      );
     } catch (err) {
-      setError(err.message || "Unable to delete the fee structure.");
+      setError(
+        err.message || "Unable to delete the fee structure."
+      );
     } finally {
       setDeletingId(null);
     }

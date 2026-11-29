@@ -5,6 +5,11 @@ import styles from "./FeeReceipts.module.css";
 
 const PROFILE_STORAGE_KEY = "schoolManagementProfile";
 
+const API_BASE_URL = (
+  import.meta.env.VITE_API_URL ||
+  `http://${window.location.hostname}:5000/api`
+).replace(/\/$/, "");
+
 const MONTHS = [
   "April",
   "May",
@@ -46,20 +51,89 @@ function FeeReceipts() {
   });
 
   useEffect(() => {
-    try {
-      const savedProfile = localStorage.getItem(
-        PROFILE_STORAGE_KEY
-      );
+    let isMounted = true;
 
-      if (savedProfile) {
-        setSchoolProfile((previous) => ({
-          ...previous,
-          ...JSON.parse(savedProfile),
-        }));
+    const loadSchoolProfile = async () => {
+      // Load the saved browser copy first so the receipt can display
+      // immediately while the latest profile is fetched from the server.
+      try {
+        const savedProfile = localStorage.getItem(
+          PROFILE_STORAGE_KEY
+        );
+
+        if (savedProfile && isMounted) {
+          setSchoolProfile((previous) => ({
+            ...previous,
+            ...JSON.parse(savedProfile),
+          }));
+        }
+      } catch (err) {
+        console.error("Unable to load saved school profile:", err);
       }
-    } catch (err) {
-      console.error("Unable to load school profile:", err);
-    }
+
+      // The database profile is the source of truth.
+      try {
+        const token = sessionStorage.getItem("adminToken");
+
+        if (!token) return;
+
+        const response = await fetch(`${API_BASE_URL}/profile`, {
+          method: "GET",
+          headers: {
+            Authorization: `Bearer ${token}`,
+          },
+        });
+
+        const result = await response.json();
+
+        if (!response.ok || !result.success || !result.data) {
+          throw new Error(
+            result.message || "Unable to fetch school profile."
+          );
+        }
+
+        const profile = result.data;
+
+        const latestProfile = {
+          schoolName: profile.school_name ?? profile.schoolName ?? "",
+          address: profile.address ?? "",
+          phone: profile.phone ?? "",
+          email: profile.email ?? "",
+          principalName:
+            profile.principal_name ?? profile.principalName ?? "",
+          logo: profile.logo ?? "",
+          principalSignature:
+            profile.principal_signature ??
+            profile.principalSignature ??
+            "",
+          academicSession:
+            profile.academic_session ??
+            profile.academicSession ??
+            "",
+        };
+
+        if (isMounted) {
+          setSchoolProfile((previous) => ({
+            ...previous,
+            ...latestProfile,
+          }));
+
+          // Keep the browser copy synchronized with the database.
+          localStorage.setItem(
+            PROFILE_STORAGE_KEY,
+            JSON.stringify(latestProfile)
+          );
+        }
+      } catch (err) {
+        console.error("Unable to fetch latest school profile:", err);
+      }
+    };
+
+    loadSchoolProfile();
+
+    return () => {
+      isMounted = false;
+    };
   }, []);
 
   const formatAmount = (amount) =>

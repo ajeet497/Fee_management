@@ -253,13 +253,7 @@ function Students() {
                             Edit
                           </button>
 
-                          <button
-                            type="button"
-                            className={styles.editButton}
-                            onClick={() => handleResetStudentPassword(student)}
-                          >
-                            Reset Password
-                          </button>
+                         
 
                           <button
                             type="button"
@@ -358,27 +352,6 @@ function Students() {
                       : "Assigned automatically when the student is saved."}
                   </small>
                 </div>
-
-                {!isEditing && (
-                  <div className={styles.formGroup}>
-                    <label htmlFor="student-password">Initial Password</label>
-                    <input
-                      id="student-password"
-                      type="password"
-                      name="password"
-                      placeholder="Create student login password"
-                      value={formData.password || ""}
-                      onChange={handleInputChange}
-                      minLength={8}
-                      autoComplete="new-password"
-                      required
-                    />
-                    <small>
-                      The student will use this password with the School Code
-                      and admission number to log in. Minimum 8 characters.
-                    </small>
-                  </div>
-                )}
 
                 <div className={styles.formGroup}>
                   <label htmlFor="student-name">Student Name</label>
@@ -510,6 +483,28 @@ function Students() {
 
                   <small>
                     This number is saved as part of the student's contact details.
+                  </small>
+                </div>
+
+                <div className={styles.formGroup}>
+                  <label htmlFor="student-email">
+                    Student / Parent Email Address
+                  </label>
+
+                  <input
+                    id="student-email"
+                    type="email"
+                    name="email"
+                    placeholder="Enter student or parent email address"
+                    value={formData.email || ""}
+                    onChange={handleInputChange}
+                    autoComplete="email"
+                    required
+                  />
+
+                  <small>
+                    This email address will be used for student registration
+                    and password recovery.
                   </small>
                 </div>
 
@@ -654,6 +649,11 @@ function Students() {
                 <strong>
                   {selectedStudent.phone || "Not provided"}
                 </strong>
+              </div>
+
+              <div className={styles.detailRow}>
+                <span>Student / Parent Email Address</span>
+                <strong>{selectedStudent.email || "Not provided"}</strong>
               </div>
             </div>
 

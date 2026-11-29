@@ -19,9 +19,8 @@ async function handleResponse(response) {
 function StudentRegister() {
   const navigate = useNavigate();
 
-  const [schoolCode, setSchoolCode] = useState("");
   const [admissionNumber, setAdmissionNumber] = useState("");
-  const [phone, setPhone] = useState("");
+  const [email, setEmail] = useState("");
   const [otp, setOtp] = useState("");
   const [password, setPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
@@ -31,19 +30,21 @@ function StudentRegister() {
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
 
-  const normalizedSchoolCode = schoolCode.trim().toUpperCase();
+  const normalizedEmail = email.trim().toLowerCase();
 
   const handleRequestOtp = async (e) => {
     e.preventDefault();
     setError("");
     setMessage("");
 
-    if (
-      !normalizedSchoolCode ||
-      !admissionNumber.trim() ||
-      !phone.trim()
-    ) {
-      setError("Please enter your School Code, Admission Number and registered mobile number.");
+    if (!admissionNumber.trim() || !normalizedEmail) {
+      setError("Please enter your admission number and registered email address.");
+      return;
+    }
+
+    const emailPattern = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+    if (!emailPattern.test(normalizedEmail)) {
+      setError("Please enter a valid email address.");
       return;
     }
 
@@ -58,9 +59,8 @@ function StudentRegister() {
             "Content-Type": "application/json",
           },
           body: JSON.stringify({
-            schoolCode: normalizedSchoolCode,
             admissionNumber: admissionNumber.trim(),
-            phone: phone.trim(),
+            email: normalizedEmail,
           }),
         }
       );
@@ -70,7 +70,7 @@ function StudentRegister() {
       setStep("verify");
       setMessage(
         result.message ||
-          "OTP request processed. During local development, check the backend terminal for the OTP."
+          "If your details match the school record, an OTP will be sent to the registered email address."
       );
     } catch (err) {
       setError(err.message || "Unable to request OTP. Please try again.");
@@ -115,8 +115,8 @@ function StudentRegister() {
             "Content-Type": "application/json",
           },
           body: JSON.stringify({
-            schoolCode: normalizedSchoolCode,
             admissionNumber: admissionNumber.trim(),
+            email: normalizedEmail,
             otp: otp.trim(),
             password,
           }),
@@ -157,9 +157,7 @@ function StudentRegister() {
           </div>
 
           <div className="student-welcome-content">
-            <span className="student-welcome-label">
-              STUDENT PORTAL
-            </span>
+            <span className="student-welcome-label">STUDENT PORTAL</span>
 
             <h1>
               Create your account,
@@ -167,19 +165,19 @@ function StudentRegister() {
             </h1>
 
             <p>
-              Register your student account using the details
-              already recorded by your school.
+              Register your student account using the details already recorded
+              by your school.
             </p>
 
             <div className="student-feature-list">
               <div>
                 <span>01</span>
-                <p>Enter your school details</p>
+                <p>Enter your admission details</p>
               </div>
 
               <div>
                 <span>02</span>
-                <p>Verify your registered mobile number</p>
+                <p>Verify your registered email address</p>
               </div>
 
               <div>
@@ -203,14 +201,16 @@ function StudentRegister() {
 
             <div className="student-form-heading">
               <span>
-                {step === "complete" ? "REGISTRATION COMPLETE" : "NEW STUDENT ACCOUNT"}
+                {step === "complete"
+                  ? "REGISTRATION COMPLETE"
+                  : "NEW STUDENT ACCOUNT"}
               </span>
               <h2>Student Registration</h2>
               <p>
                 {step === "details" &&
                   "Enter the details registered with your school."}
                 {step === "verify" &&
-                  "Enter the OTP and create your account password."}
+                  "Enter the OTP sent to your registered email and create your password."}
                 {step === "complete" &&
                   "Your student account is ready to use."}
               </p>
@@ -218,21 +218,6 @@ function StudentRegister() {
 
             {step === "details" && (
               <form onSubmit={handleRequestOtp}>
-                <div className="student-form-group">
-                  <label htmlFor="schoolCode">School Code</label>
-                  <input
-                    id="schoolCode"
-                    type="text"
-                    placeholder="Enter your school code"
-                    value={schoolCode}
-                    onChange={(e) =>
-                      setSchoolCode(e.target.value.toUpperCase())
-                    }
-                    autoComplete="off"
-                    required
-                  />
-                </div>
-
                 <div className="student-form-group">
                   <label htmlFor="admissionNumber">Admission Number</label>
                   <input
@@ -247,21 +232,24 @@ function StudentRegister() {
                 </div>
 
                 <div className="student-form-group">
-                  <label htmlFor="studentPhone">Registered Mobile Number</label>
+                  <label htmlFor="studentEmail">
+                    Student / Parent Email Address
+                  </label>
                   <input
-                    id="studentPhone"
-                    type="tel"
-                    inputMode="numeric"
-                    placeholder="Enter the mobile number given to your school"
-                    value={phone}
-                    onChange={(e) => setPhone(e.target.value)}
-                    autoComplete="tel"
+                    id="studentEmail"
+                    type="email"
+                    placeholder="Enter the email given to your school"
+                    value={email}
+                    onChange={(e) => setEmail(e.target.value)}
+                    autoComplete="email"
+                    maxLength={255}
                     required
                   />
                 </div>
 
                 <p className="student-signup-text">
-                  Use the mobile number already saved in your school's student record.
+                  Use the email address already saved in your school's student
+                  record. The verification code will be sent to this address.
                 </p>
 
                 {error && (
@@ -283,6 +271,10 @@ function StudentRegister() {
 
             {step === "verify" && (
               <form onSubmit={handleVerifyOtp}>
+                <div className="student-signup-text" role="status">
+                  {message}
+                </div>
+
                 <div className="student-form-group">
                   <label htmlFor="studentOtp">Six-Digit OTP</label>
                   <input
@@ -314,7 +306,9 @@ function StudentRegister() {
                 </div>
 
                 <div className="student-form-group">
-                  <label htmlFor="confirmStudentPassword">Confirm Password</label>
+                  <label htmlFor="confirmStudentPassword">
+                    Confirm Password
+                  </label>
                   <input
                     id="confirmStudentPassword"
                     type="password"
@@ -325,12 +319,6 @@ function StudentRegister() {
                     required
                   />
                 </div>
-
-                {message && (
-                  <div className="student-signup-text" role="status">
-                    {message}
-                  </div>
-                )}
 
                 {error && (
                   <div className="student-login-error" role="alert">
@@ -381,7 +369,7 @@ function StudentRegister() {
               </div>
             )}
 
-            {step !== "complete" && message && (
+            {step !== "complete" && message && step !== "verify" && (
               <div className="student-signup-text" role="status">
                 {message}
               </div>

@@ -333,6 +333,13 @@ app.delete(
       await connection.query("DELETE FROM payments WHERE school_id = ?", [schoolId]);
       await connection.query("DELETE FROM fee_structure WHERE school_id = ?", [schoolId]);
       await connection.query("DELETE FROM students WHERE school_id = ?", [schoolId]);
+      // Reset the admission number counter for this school.
+await connection.query(
+  `UPDATE school_admission_counters
+   SET last_admission_number = 0
+   WHERE school_id = ?`,
+  [schoolId]
+);
       await connection.query("DELETE FROM classes WHERE school_id = ?", [schoolId]);
 
       // Keep the school, its profile, school code and admin accounts.
@@ -782,6 +789,7 @@ function validateStudentData(body) {
     date_of_birth,
     gender,
     phone,
+    email,
     address,
     class_id,
     admission_date,
@@ -815,6 +823,21 @@ function validateStudentData(body) {
         message: `${field} must be at most 100 characters.`,
       };
     }
+  }
+
+  // Required student or parent email address.
+  const normalizedEmail =
+    typeof email === "string" ? email.trim().toLowerCase() : "";
+
+  if (
+    !normalizedEmail ||
+    normalizedEmail.length > 255 ||
+    !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalizedEmail)
+  ) {
+    return {
+      valid: false,
+      message: "Please provide a valid student or parent email address.",
+    };
   }
 
   // Gender
@@ -909,6 +932,7 @@ function validateStudentData(body) {
   return {
     valid: true,
     classId,
+    email: normalizedEmail,
   };
 }
 
@@ -928,6 +952,7 @@ app.get("/api/students", authenticateAdmin, async (req, res) => {
         s.date_of_birth,
         s.gender,
         s.phone,
+        s.email,
         s.address,
         s.class_id,
         c.class_name,
@@ -1033,25 +1058,10 @@ app.post(
         phone,
         address,
         admission_date,
-        password,
       } = req.body;
 
-      // 2. Validate and hash the student's initial password.
-      if (!validateStudentPassword(password)) {
-        if (req.file) {
-          await fs.promises.unlink(req.file.path).catch(() => {});
-        }
-
-        return res.status(400).json({
-          success: false,
-          message:
-            "Initial password must contain at least 8 characters and no more than 72 UTF-8 bytes.",
-        });
-      }
-
-      const passwordHash = await bcrypt.hash(password, 12);
-
-      // 3. Verify the authenticated school and selected class.
+      // The student will create their own password after email OTP verification.
+      // 2. Verify the authenticated school and selected class.
       const schoolId = Number(req.admin.schoolId);
 
       if (!Number.isSafeInteger(schoolId) || schoolId <= 0) {
@@ -1157,12 +1167,13 @@ app.post(
           date_of_birth,
           gender,
           phone,
+          email,
           address,
           class_id,
           admission_date,
           photo,
           password_hash
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         [
           schoolId,
           String(admissionNumber),
@@ -1172,11 +1183,12 @@ app.post(
           date_of_birth || null,
           gender.trim(),
           phone?.trim() || null,
+          validation.email,
           address?.trim() || null,
           validation.classId,
           admission_date || null,
           processedPhotoPath,
-          passwordHash,
+          null,
         ]
       );
 
@@ -1337,6 +1349,7 @@ app.put(
            date_of_birth = ?,
            gender = ?,
            phone = ?,
+           email = ?,
            address = ?,
            class_id = ?,
            admission_date = ?,
@@ -1349,6 +1362,7 @@ app.put(
           date_of_birth || null,
           gender,
           phone || null,
+          validation.email,
           address || null,
           validation.classId,
           admission_date || null,
@@ -2024,6 +2038,7 @@ async function getStudentFee(schoolId, studentId, academicSession) {
        s.id,
        s.admission_number,
        s.student_name,
+       s.admission_date,
        s.class_id,
        c.class_name,
        c.section,
@@ -2077,7 +2092,76 @@ const VALID_FEE_MONTHS = new Set(
   Array.from({ length: 12 }, (_, index) => index + 1)
 );
 
-function validatePaymentBreakdown(body, monthlyTuitionFee) {
+
+// Convert a date into its month number within an April-March academic session.
+// Returns null when the date is missing or outside the session.
+function getAcademicMonthForDate(dateValue, academicSession) {
+  if (!dateValue || !validSession(academicSession)) return null;
+
+  let year;
+  let month;
+  let day;
+
+  if (dateValue instanceof Date && !Number.isNaN(dateValue.getTime())) {
+    year = dateValue.getFullYear();
+    month = dateValue.getMonth() + 1;
+    day = dateValue.getDate();
+  } else {
+    const dateText = String(dateValue).slice(0, 10);
+    const match = dateText.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+    if (!match) return null;
+
+    year = Number(match[1]);
+    month = Number(match[2]);
+    day = Number(match[3]);
+    const parsed = new Date(Date.UTC(year, month - 1, day));
+
+    if (
+      Number.isNaN(parsed.getTime()) ||
+      parsed.getUTCFullYear() !== year ||
+      parsed.getUTCMonth() + 1 !== month ||
+      parsed.getUTCDate() !== day
+    ) return null;
+  }
+
+  const [startYear, endYear] = academicSession.split("-").map(Number);
+
+  if (year < startYear || (year === startYear && month < 4)) return 1;
+  if (year === startYear && month >= 4) return month - 3;
+  if (year === endYear && month <= 3) return month + 9;
+  return null;
+}
+
+// The last month that can be charged as of today's date for this session.
+function getCurrentAcademicMonth(academicSession, today = new Date()) {
+  if (!validSession(academicSession)) return 0;
+
+  const [startYear, endYear] = academicSession.split("-").map(Number);
+  const year = today.getFullYear();
+  const month = today.getMonth() + 1;
+
+  if (year < startYear || (year === startYear && month < 4)) return 0;
+  if (year === startYear && month >= 4) return month - 3;
+  if (year === endYear && month <= 3) return month + 9;
+  if (year > endYear || (year === endYear && month > 3)) return 12;
+  return 0;
+}
+
+function getTuitionMonthRange(admissionDate, academicSession, today = new Date()) {
+  const firstMonth = getAcademicMonthForDate(admissionDate, academicSession);
+  const currentMonth = getCurrentAcademicMonth(academicSession, today);
+
+  return {
+    firstMonth,
+    currentMonth,
+    monthsDue:
+      firstMonth !== null && firstMonth <= currentMonth
+        ? currentMonth - firstMonth + 1
+        : 0,
+  };
+}
+
+function validatePaymentBreakdown(body, monthlyTuitionFee, admissionDate, academicSession) {
   const rawMonths = body.fee_months;
   const rawCharges = body.extra_charges;
 
@@ -2098,6 +2182,31 @@ function validatePaymentBreakdown(body, monthlyTuitionFee) {
       valid: false,
       message: "Selected tuition months are invalid or duplicated.",
     };
+  }
+
+  // Tuition may only be recorded from the student's admission month
+  // through the current month of the selected academic session.
+  if (feeMonths.length) {
+    const range = getTuitionMonthRange(admissionDate, academicSession);
+    if (range.firstMonth === null) {
+      return {
+        valid: false,
+        message: "A valid admission date is required before tuition can be recorded.",
+      };
+    }
+    if (range.monthsDue === 0) {
+      return {
+        valid: false,
+        message: "No tuition month is due for this student yet.",
+      };
+    }
+    const lastAllowedMonth = range.currentMonth;
+    if (feeMonths.some((month) => month < range.firstMonth || month > lastAllowedMonth)) {
+      return {
+        valid: false,
+        message: "Tuition can only be recorded from the student's admission month through the current due month.",
+      };
+    }
   }
 
   const extraCharges = [];
@@ -2292,13 +2401,43 @@ app.get("/api/payment-students", authenticateAdmin, async (req, res) => {
           ? calculateAnnualFee(student)
           : null;
 
+        const monthRange = getTuitionMonthRange(
+          student.admission_date,
+          academicSession
+        );
+        const tuitionDue =
+          annualFee === null
+            ? null
+            : Number(student.monthly_tuition_fee || 0) * monthRange.monthsDue;
+
         const [tuitionPaidRows] = await db.query(
-          `SELECT COALESCE(SUM(pm.amount_paid), 0) AS tuition_paid
-           FROM payment_months AS pm
-           WHERE pm.school_id = ? AND pm.student_id = ? AND pm.academic_session = ?`,
+          `SELECT fee_month, COALESCE(SUM(amount_paid), 0) AS amount_paid
+           FROM payment_months
+           WHERE school_id = ? AND student_id = ? AND academic_session = ?
+           GROUP BY fee_month`,
           [req.admin.schoolId, student.id, academicSession]
         );
-        const totalPaid = Number(tuitionPaidRows[0]?.tuition_paid || 0);
+
+        const paidByMonth = new Map(
+          tuitionPaidRows.map((row) => [
+            Number(row.fee_month),
+            Number(row.amount_paid || 0),
+          ])
+        );
+
+        let totalPaid = 0;
+        if (monthRange.monthsDue > 0 && Number(student.monthly_tuition_fee || 0) > 0) {
+          for (
+            let month = monthRange.firstMonth;
+            month <= monthRange.currentMonth;
+            month++
+          ) {
+            totalPaid += Math.min(
+              Number(student.monthly_tuition_fee),
+              paidByMonth.get(month) || 0
+            );
+          }
+        }
 
         return {
           id: student.id,
@@ -2314,15 +2453,16 @@ app.get("/api/payment-students", authenticateAdmin, async (req, res) => {
           monthly_tuition_fee: student.monthly_tuition_fee,
           other_charges: student.other_charges,
           annual_fee: annualFee,
+          tuition_due: tuitionDue,
           total_paid: totalPaid,
           pending_amount:
-            annualFee === null
+            tuitionDue === null
               ? null
-              : Math.max(0, annualFee - totalPaid),
+              : Math.max(0, tuitionDue - totalPaid),
           fee_status:
-            annualFee === null
+            tuitionDue === null
               ? "Fee Not Set"
-              : totalPaid >= annualFee
+              : tuitionDue === 0 || totalPaid >= tuitionDue
                 ? "Paid"
                 : totalPaid > 0
                   ? "Partial"
@@ -2565,7 +2705,9 @@ app.post("/api/payments", authenticateAdmin, async (req, res) => {
 
     const breakdown = validatePaymentBreakdown(
       req.body,
-      studentFee.monthly_tuition_fee
+      studentFee.monthly_tuition_fee,
+      studentFee.admission_date,
+      academicSession
     );
     if (!breakdown.valid) {
       return res.status(400).json({ success: false, message: breakdown.message });
@@ -2697,7 +2839,9 @@ app.put("/api/payments/:id", authenticateAdmin, async (req, res) => {
 
     const breakdown = validatePaymentBreakdown(
       req.body,
-      studentFee.monthly_tuition_fee
+      studentFee.monthly_tuition_fee,
+      studentFee.admission_date,
+      academicSession
     );
     if (!breakdown.valid) {
       return res.status(400).json({ success: false, message: breakdown.message });
@@ -2896,6 +3040,7 @@ app.get(
            s.id,
            s.admission_number,
            s.student_name,
+           s.admission_date,
            s.phone,
            s.photo,
            s.class_id,
@@ -2948,27 +3093,75 @@ app.get(
         student.monthly_tuition_fee !== null &&
         student.monthly_tuition_fee !== undefined
       ) {
-        const annualTuitionFee =
-          Number(student.monthly_tuition_fee || 0) * 12;
+        const monthlyTuitionFee = Number(
+          student.monthly_tuition_fee || 0
+        );
 
-        const [paidRows] = await db.query(
-          `SELECT COALESCE(SUM(pm.amount_paid), 0) AS tuition_paid
-           FROM payment_months AS pm
-           WHERE pm.school_id = ? AND pm.student_id = ?
-             AND pm.academic_session = ?`,
+        // Use the shared helper so MySQL DATE strings and JavaScript Date
+        // objects are both handled correctly, with April = 1 ... March = 12.
+        const tuitionMonthRange = getTuitionMonthRange(
+          student.admission_date,
+          academicSession
+        );
+        const firstApplicableAcademicMonth = tuitionMonthRange.firstMonth;
+        const currentAcademicMonth = tuitionMonthRange.currentMonth;
+
+        // Read the month-wise tuition payments for this student only.
+        const [paidMonthRows] = await db.query(
+          `SELECT
+             fee_month,
+             COALESCE(SUM(amount_paid), 0) AS amount_paid
+           FROM payment_months
+           WHERE school_id = ?
+             AND student_id = ?
+             AND academic_session = ?
+           GROUP BY fee_month`,
           [req.student.schoolId, studentId, academicSession]
         );
 
-        const tuitionPaid = Number(paidRows[0]?.tuition_paid || 0);
+        const paidByMonth = new Map(
+          paidMonthRows.map((row) => [
+            Number(row.fee_month),
+            Number(row.amount_paid || 0),
+          ])
+        );
+
+        let tuitionPaid = 0;
+        let totalFeeDue = 0;
+
+        if (
+          firstApplicableAcademicMonth !== null &&
+          firstApplicableAcademicMonth <= currentAcademicMonth &&
+          monthlyTuitionFee > 0
+        ) {
+          totalFeeDue = monthlyTuitionFee * tuitionMonthRange.monthsDue;
+
+          // Match the School Dashboard: cap each month's paid amount
+          // at the monthly tuition fee and ignore future months.
+          for (
+            let month = firstApplicableAcademicMonth;
+            month <= currentAcademicMonth;
+            month++
+          ) {
+            tuitionPaid += Math.min(
+              monthlyTuitionFee,
+              Number(paidByMonth.get(month) || 0)
+            );
+          }
+        }
+
+        const pendingTuitionFee = Math.max(
+          0,
+          totalFeeDue - tuitionPaid
+        );
 
         feeOverview = {
           academicSession,
-          monthlyTuitionFee: Number(student.monthly_tuition_fee || 0),
-          annualTuitionFee,
+          monthlyTuitionFee,
           tuitionPaid,
-          pendingTuitionFee: Math.max(0, annualTuitionFee - tuitionPaid),
+          pendingTuitionFee,
           feeStatus:
-            tuitionPaid >= annualTuitionFee
+            pendingTuitionFee === 0
               ? "Paid"
               : tuitionPaid > 0
                 ? "Partial"

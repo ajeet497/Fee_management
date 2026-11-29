@@ -16,6 +16,7 @@
 
   box-sizing: border-box;
   padding: 22px 16px 16px;
+  overflow-x: hidden;
   overflow-y: auto;
 
   background: #111827;
@@ -38,11 +39,14 @@
 
 .brand {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   gap: 12px;
+
   min-height: 66px;
   padding: 0 8px 22px;
+
   border-bottom: 1px solid #293548;
+  box-sizing: border-box;
 }
 
 .brandIcon {
@@ -61,22 +65,33 @@
   font-weight: 800;
 
   box-shadow: 0 5px 14px rgba(59, 130, 246, 0.25);
+  overflow: hidden;
 }
 
 .brandText {
   min-width: 0;
+  flex: 1;
+
   display: flex;
   flex-direction: column;
-  gap: 5px;
+  gap: 6px;
+
+  overflow: hidden;
 }
 
 .brandText h2 {
   margin: 0;
+
   color: #f9fafb;
-  font-size: 15px;
+  font-size: 14px;
   font-weight: 700;
   letter-spacing: -0.3px;
-  white-space: nowrap;
+  line-height: 1.35;
+
+  /* Allow long school names to wrap */
+  white-space: normal;
+  overflow-wrap: anywhere;
+  word-break: normal;
 }
 
 .brandText span {
@@ -343,6 +358,7 @@
     width: 32px;
     height: 32px;
     margin-left: auto;
+    flex-shrink: 0;
 
     display: grid;
     place-items: center;
@@ -375,7 +391,7 @@
   }
 
   .brandText h2 {
-    font-size: 14px;
+    font-size: 13px;
   }
 
   .navLink {

@@ -19,8 +19,8 @@ async function handleResponse(response) {
 function StudentForgotPassword() {
   const navigate = useNavigate();
 
-  const [schoolCode, setSchoolCode] = useState("");
   const [admissionNumber, setAdmissionNumber] = useState("");
+  const [email, setEmail] = useState("");
   const [otp, setOtp] = useState("");
   const [newPassword, setNewPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
@@ -30,16 +30,22 @@ function StudentForgotPassword() {
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
 
-  const normalizedSchoolCode = schoolCode.trim().toUpperCase();
   const normalizedAdmissionNumber = admissionNumber.trim();
+  const normalizedEmail = email.trim().toLowerCase();
 
   const handleRequestOtp = async (e) => {
     e.preventDefault();
     setError("");
     setMessage("");
 
-    if (!normalizedSchoolCode || !normalizedAdmissionNumber) {
-      setError("Please enter your School Code and Admission Number.");
+    if (!normalizedAdmissionNumber || !normalizedEmail) {
+      setError("Please enter your admission number and registered email address.");
+      return;
+    }
+
+    const emailPattern = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+    if (!emailPattern.test(normalizedEmail)) {
+      setError("Please enter a valid email address.");
       return;
     }
 
@@ -52,8 +58,8 @@ function StudentForgotPassword() {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
-            schoolCode: normalizedSchoolCode,
             admissionNumber: normalizedAdmissionNumber,
+            email: normalizedEmail,
           }),
         }
       );
@@ -63,7 +69,7 @@ function StudentForgotPassword() {
       setStep("reset");
       setMessage(
         result.message ||
-          "If the account is eligible, an OTP request has been processed. During local development, check the backend terminal for the OTP."
+          "If the account is eligible, a verification code will be sent to the registered email address."
       );
     } catch (err) {
       setError(err.message || "Unable to request OTP. Please try again.");
@@ -101,15 +107,15 @@ function StudentForgotPassword() {
       setLoading(true);
 
       const response = await fetch(
-        `${API_BASE_URL}/student-auth/forgot-password/reset`,
+        `${API_BASE_URL}/student-auth/forgot-password/verify-otp`,
         {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
-            schoolCode: normalizedSchoolCode,
             admissionNumber: normalizedAdmissionNumber,
+            email: normalizedEmail,
             otp: otp.trim(),
-            newPassword,
+            password: newPassword,
           }),
         }
       );
@@ -151,9 +157,18 @@ function StudentForgotPassword() {
             </p>
 
             <div className="student-feature-list">
-              <div><span>01</span><p>Identify your student account</p></div>
-              <div><span>02</span><p>Verify with a one-time password</p></div>
-              <div><span>03</span><p>Create a new password</p></div>
+              <div>
+                <span>01</span>
+                <p>Identify your student account</p>
+              </div>
+              <div>
+                <span>02</span>
+                <p>Verify your registered email address</p>
+              </div>
+              <div>
+                <span>03</span>
+                <p>Create a new password</p>
+              </div>
             </div>
           </div>
 
@@ -175,27 +190,17 @@ function StudentForgotPassword() {
               </span>
               <h2>Forgot Password?</h2>
               <p>
-                {step === "details" && "Enter your school and student details to request an OTP."}
-                {step === "reset" && "Enter the OTP and choose a new password."}
-                {step === "complete" && "Your password has been changed successfully."}
+                {step === "details" &&
+                  "Enter your admission number and registered email address."}
+                {step === "reset" &&
+                  "Enter the OTP sent to your email and choose a new password."}
+                {step === "complete" &&
+                  "Your password has been changed successfully."}
               </p>
             </div>
 
             {step === "details" && (
               <form onSubmit={handleRequestOtp}>
-                <div className="student-form-group">
-                  <label htmlFor="schoolCode">School Code</label>
-                  <input
-                    id="schoolCode"
-                    type="text"
-                    placeholder="Enter your school code"
-                    value={schoolCode}
-                    onChange={(e) => setSchoolCode(e.target.value.toUpperCase())}
-                    autoComplete="off"
-                    required
-                  />
-                </div>
-
                 <div className="student-form-group">
                   <label htmlFor="admissionNumber">Admission Number</label>
                   <input
@@ -209,9 +214,33 @@ function StudentForgotPassword() {
                   />
                 </div>
 
-                {error && <div className="student-login-error" role="alert">{error}</div>}
+                <div className="student-form-group">
+                  <label htmlFor="studentEmail">
+                    Student / Parent Email Address
+                  </label>
+                  <input
+                    id="studentEmail"
+                    type="email"
+                    placeholder="Enter the email registered with your school"
+                    value={email}
+                    onChange={(e) => setEmail(e.target.value)}
+                    autoComplete="email"
+                    maxLength={255}
+                    required
+                  />
+                </div>
 
-                <button type="submit" className="student-login-button" disabled={loading}>
+                {error && (
+                  <div className="student-login-error" role="alert">
+                    {error}
+                  </div>
+                )}
+
+                <button
+                  type="submit"
+                  className="student-login-button"
+                  disabled={loading}
+                >
                   {loading ? "Requesting OTP..." : "Request OTP"}
                   {!loading && <span>→</span>}
                 </button>
@@ -220,6 +249,10 @@ function StudentForgotPassword() {
 
             {step === "reset" && (
               <form onSubmit={handleResetPassword}>
+                <div className="student-signup-text" role="status">
+                  {message}
+                </div>
+
                 <div className="student-form-group">
                   <label htmlFor="studentOtp">Six-Digit OTP</label>
                   <input
@@ -229,7 +262,9 @@ function StudentForgotPassword() {
                     maxLength={6}
                     placeholder="Enter OTP"
                     value={otp}
-                    onChange={(e) => setOtp(e.target.value.replace(/\D/g, "").slice(0, 6))}
+                    onChange={(e) =>
+                      setOtp(e.target.value.replace(/\D/g, "").slice(0, 6))
+                    }
                     autoComplete="one-time-code"
                     required
                   />
@@ -261,10 +296,17 @@ function StudentForgotPassword() {
                   />
                 </div>
 
-                {message && <div className="student-signup-text" role="status">{message}</div>}
-                {error && <div className="student-login-error" role="alert">{error}</div>}
+                {error && (
+                  <div className="student-login-error" role="alert">
+                    {error}
+                  </div>
+                )}
 
-                <button type="submit" className="student-login-button" disabled={loading}>
+                <button
+                  type="submit"
+                  className="student-login-button"
+                  disabled={loading}
+                >
                   {loading ? "Updating password..." : "Reset Password"}
                 </button>
 
@@ -288,17 +330,21 @@ function StudentForgotPassword() {
             )}
 
             {step === "complete" && (
-              <button
-                type="button"
-                className="student-login-button"
-                onClick={() => navigate("/student-login", { replace: true })}
-              >
-                Go to Student Login <span>→</span>
-              </button>
-            )}
+              <div>
+                {message && (
+                  <div className="student-signup-text" role="status">
+                    {message}
+                  </div>
+                )}
 
-            {step !== "reset" && message && (
-              <div className="student-signup-text" role="status">{message}</div>
+                <button
+                  type="button"
+                  className="student-login-button"
+                  onClick={() => navigate("/student-login", { replace: true })}
+                >
+                  Go to Student Login <span>→</span>
+                </button>
+              </div>
             )}
 
             <Link to="/student-login" className="student-back-link">

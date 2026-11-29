@@ -1,7 +1,8 @@
+
 import { useEffect, useState } from "react";
 
 // Use the deployed backend URL from the Vite environment variable.
-// The localhost URL is used only when VITE_API_URL is not configured.
+// Use localhost only when VITE_API_URL is not configured.
 const API_BASE_URL = (
   import.meta.env.VITE_API_URL ||
   `http://${window.location.hostname}:5000/api`
@@ -46,6 +47,7 @@ const mapToDatabase = (profile) => ({
 
 function useProfile() {
   const [profile, setProfile] = useState(initialProfile);
+  const [adminEmail, setAdminEmail] = useState("");
   const [saved, setSaved] = useState(false);
   const [errors, setErrors] = useState({});
   const [isLoading, setIsLoading] = useState(true);
@@ -55,7 +57,7 @@ function useProfile() {
   const [resetError, setResetError] = useState("");
   const [resetWarnings, setResetWarnings] = useState([]);
 
-  // Load the profile belonging to the logged-in school.
+  // Load school profile and logged-in admin details.
   useEffect(() => {
     let active = true;
 
@@ -69,23 +71,59 @@ function useProfile() {
           );
         }
 
-        const response = await fetch(`${API_BASE_URL}/profile`, {
-          method: "GET",
-          headers: {
-            Authorization: `Bearer ${token}`,
-          },
-        });
+        const headers = {
+          Authorization: `Bearer ${token}`,
+        };
 
-        const result = await response.json().catch(() => ({}));
+        // Fetch school profile and admin account together.
+        const [profileResponse, adminResponse] = await Promise.all([
+          fetch(`${API_BASE_URL}/profile`, {
+            method: "GET",
+            headers,
+          }),
 
-        if (!response.ok || result.success === false) {
+          fetch(`${API_BASE_URL}/auth/me`, {
+            method: "GET",
+            headers,
+          }),
+        ]);
+
+        const [profileResult, adminResult] = await Promise.all([
+          profileResponse.json().catch(() => ({})),
+          adminResponse.json().catch(() => ({})),
+        ]);
+
+        if (
+          !profileResponse.ok ||
+          profileResult.success === false
+        ) {
           throw new Error(
-            result.message || "Unable to load the school profile."
+            profileResult.message ||
+              "Unable to load the school profile."
           );
         }
 
+        if (
+          !adminResponse.ok ||
+          adminResult.success === false ||
+          !adminResult.admin
+        ) {
+          throw new Error(
+            adminResult.message ||
+              "Unable to load the admin account details."
+          );
+        }
+
+        const currentAdminEmail = adminResult.admin.email || "";
+
         if (active) {
-          setProfile(mapFromDatabase(result.data));
+          setAdminEmail(currentAdminEmail);
+
+          setProfile({
+            ...mapFromDatabase(profileResult.data),
+            email: currentAdminEmail,
+          });
+
           setErrors({});
         }
       } catch (error) {
@@ -205,10 +243,11 @@ function useProfile() {
     }
 
     if (
-      profile.email &&
-      !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(profile.email)
+      !adminEmail ||
+      !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(adminEmail)
     ) {
-      newErrors.email = "Enter a valid email address.";
+      newErrors.email =
+        "Unable to find a valid email for the logged-in admin.";
     }
 
     if (
@@ -240,7 +279,8 @@ function useProfile() {
         academicSession: profile.academicSession.trim(),
         address: profile.address.trim(),
         phone: profile.phone.trim(),
-        email: profile.email.trim(),
+        // Always use the email from the logged-in admin account.
+        email: adminEmail,
       };
 
       const response = await fetch(`${API_BASE_URL}/profile`, {
@@ -260,10 +300,13 @@ function useProfile() {
         );
       }
 
-      // Update React state with the database response.
+      // Keep the admin email even if the database returns an older email.
       setProfile(
         result.data
-          ? mapFromDatabase(result.data)
+          ? {
+              ...mapFromDatabase(result.data),
+              email: adminEmail,
+            }
           : profileToSave
       );
 
@@ -283,7 +326,7 @@ function useProfile() {
     }
   };
 
-  // Clear Form without deleting saved database information.
+  // Clear the form without deleting saved database information.
   const handleReset = () => {
     const confirmed = window.confirm(
       "Clear the form? Your saved school details will remain unchanged unless you save the cleared form."
@@ -291,7 +334,12 @@ function useProfile() {
 
     if (!confirmed) return;
 
-    setProfile(initialProfile);
+    // Keep the logged-in admin email visible.
+    setProfile({
+      ...initialProfile,
+      email: adminEmail,
+    });
+
     setErrors({});
     setSaved(false);
   };
@@ -346,6 +394,7 @@ function useProfile() {
       sessionStorage.removeItem("adminToken");
 
       setProfile(initialProfile);
+      setAdminEmail("");
       setSaved(false);
       setErrors({});
 

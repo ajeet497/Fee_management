@@ -1,5 +1,5 @@
-// Use the deployed backend URL from the Vite environment variable.
-// The localhost URL is used only when VITE_API_URL is not configured.
+
+// API base URL
 const API_BASE_URL = (
   import.meta.env.VITE_API_URL || "http://localhost:5000/api"
 ).replace(/\/$/, "");
@@ -28,14 +28,8 @@ async function handleResponse(response) {
   return result;
 }
 
-// STUDENT LOGIN — MULTI-SCHOOL
-export async function studentLogin(
-  schoolCode,
-  admissionNumber,
-  password
-) {
-  const normalizedSchoolCode = schoolCode.trim().toUpperCase();
-
+// STUDENT LOGIN — ADMISSION NUMBER + PASSWORD
+export async function studentLogin(admissionNumber, password) {
   const response = await fetch(
     `${API_BASE_URL}/student-auth/login`,
     {
@@ -44,7 +38,6 @@ export async function studentLogin(
         "Content-Type": "application/json",
       },
       body: JSON.stringify({
-        schoolCode: normalizedSchoolCode,
         admissionNumber: admissionNumber.trim(),
         password,
       }),
@@ -53,8 +46,7 @@ export async function studentLogin(
 
   const result = await handleResponse(response);
 
-  // Keep the school code for the student's current session.
-  sessionStorage.setItem("studentSchoolCode", normalizedSchoolCode);
+  sessionStorage.removeItem("studentSchoolCode");
 
   return result;
 }

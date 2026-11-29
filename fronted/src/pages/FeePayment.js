@@ -1,10 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-
 // Use Render's VITE_API_URL in production and localhost during local development.
-const API_BASE_URL =
-  (import.meta.env.VITE_API_URL || "http://localhost:5000/api").replace(/\/$/, "");
-const DEFAULT_SESSION = "2026-2027";
-
+const API_BASE_URL = (import.meta.env.VITE_API_URL || "http://localhost:5000/api").replace(/\/$/, "");
+const DEFAULT_SESSION = "";
 const MONTHS = [
   { label: "April", value: 1 },
   { label: "May", value: 2 },
@@ -19,9 +16,7 @@ const MONTHS = [
   { label: "February", value: 11 },
   { label: "March", value: 12 },
 ];
-
 const PAYMENT_MODES = ["Cash", "UPI", "Card", "Bank Transfer", "Cheque"];
-
 function getLocalDate() {
   const date = new Date();
   return [
@@ -30,7 +25,6 @@ function getLocalDate() {
     String(date.getDate()).padStart(2, "0"),
   ].join("-");
 }
-
 function getCurrentAcademicSession() {
   const date = new Date();
   const startYear = date.getMonth() >= 3
@@ -38,16 +32,14 @@ function getCurrentAcademicSession() {
     : date.getFullYear() - 1;
   return `${startYear}-${startYear + 1}`;
 }
-
 function getCurrentAcademicMonth() {
   const month = new Date().getMonth() + 1;
   return month >= 4 ? month - 3 : month + 9;
 }
-
-function createEmptyForm() {
+function createEmptyForm(academicSession = DEFAULT_SESSION) {
   return {
     studentId: "",
-    academicSession: DEFAULT_SESSION,
+    academicSession,
     paymentDate: getLocalDate(),
     amount: "",
     paymentMode: "Cash",
@@ -55,23 +47,19 @@ function createEmptyForm() {
     extraCharges: [],
   };
 }
-
 function getRecords(result, key = "data") {
   if (Array.isArray(result)) return result;
   if (Array.isArray(result?.[key])) return result[key];
   return [];
 }
-
 function getClassName(className, section) {
   if (!className) return "Class not assigned";
   return section ? `${className} - Section ${section}` : className;
 }
-
 // Convert the stored admission date into the student's local calendar date.
 // MySQL DATE values may arrive as YYYY-MM-DD or as an ISO timestamp.
 function getAdmissionDateParts(value) {
   if (!value) return null;
-
   if (value instanceof Date) {
     if (Number.isNaN(value.getTime())) return null;
     return {
@@ -80,9 +68,7 @@ function getAdmissionDateParts(value) {
       day: value.getDate(),
     };
   }
-
   const text = String(value).trim();
-
   if (text.includes("T")) {
     const date = new Date(text);
     if (Number.isNaN(date.getTime())) return null;
@@ -92,15 +78,12 @@ function getAdmissionDateParts(value) {
       day: date.getDate(),
     };
   }
-
   const match = text.match(/^(\d{4})-(\d{2})-(\d{2})$/);
   if (!match) return null;
-
   const year = Number(match[1]);
   const month = Number(match[2]);
   const day = Number(match[3]);
   const check = new Date(Date.UTC(year, month - 1, day));
-
   if (
     month < 1 || month > 12 || day < 1 ||
     check.getUTCFullYear() !== year ||
@@ -109,41 +92,31 @@ function getAdmissionDateParts(value) {
   ) {
     return null;
   }
-
   return { year, month, day };
 }
-
 // Returns the first tuition month in the selected academic session.
 // April = 1, May = 2, ... March = 12.
 function getFirstApplicableAcademicMonth(admissionDate, academicSession) {
   const date = getAdmissionDateParts(admissionDate);
   if (!date) return null;
-
   const match = String(academicSession || "").match(/^(\d{4})-(\d{4})$/);
   if (!match) return null;
-
   const startYear = Number(match[1]);
-
   if (date.year < startYear || (date.year === startYear && date.month < 4)) {
     return 1;
   }
-
   if (date.year === startYear && date.month >= 4) {
     return date.month - 3;
   }
-
   if (date.year === startYear + 1 && date.month <= 3) {
     return date.month + 9;
   }
-
   // Admission is after this academic session.
   return 13;
 }
-
 function mapStudent(record) {
   const databaseId = Number(record.id ?? record.student_id);
   const monthlyTuitionFee = Number(record.monthly_tuition_fee ?? 0);
-
   return {
     id: databaseId,
     studentDatabaseId: databaseId,
@@ -169,7 +142,6 @@ function mapStudent(record) {
     feeStatus: record.fee_status ?? "Pending",
   };
 }
-
 function mapPayment(record) {
   return {
     id: Number(record.id),
@@ -203,15 +175,12 @@ function mapPayment(record) {
         : [],
   };
 }
-
 // Uses the same admin token and login mechanism as the existing application.
 async function requestApi(path, options = {}) {
   const token = sessionStorage.getItem("adminToken");
-
   if (!token) {
     throw new Error("Your session has expired. Please log in again.");
   }
-
   let response;
   try {
     response = await fetch(`${API_BASE_URL}${path}`, {
@@ -227,9 +196,7 @@ async function requestApi(path, options = {}) {
       "Cannot connect to the backend. Please check your internet connection and backend service."
     );
   }
-
   const result = await response.json().catch(() => ({}));
-
   if (response.status === 401) {
     throw new Error("Your session has expired. Please log in again.");
   }
@@ -238,11 +205,12 @@ async function requestApi(path, options = {}) {
   }
   return result;
 }
-
 function useFeePayment() {
   const [students, setStudents] = useState([]);
   const [payments, setPayments] = useState([]);
   const [formData, setFormData] = useState(createEmptyForm);
+  const [profileSession, setProfileSession] = useState("");
+  const [sessionLoaded, setSessionLoaded] = useState(false);
   const [editingId, setEditingId] = useState(null);
   const [searchTerm, setSearchTerm] = useState("");
   const [admissionSearch, setAdmissionSearch] = useState("");
@@ -252,7 +220,6 @@ function useFeePayment() {
   const [deletingId, setDeletingId] = useState(null);
   const [errorMessage, setErrorMessage] = useState("");
   const [successMessage, setSuccessMessage] = useState("");
-
   const selectedStudent = useMemo(
     () => students.find((student) =>
       student.studentId === formData.studentId &&
@@ -260,25 +227,21 @@ function useFeePayment() {
     ) ?? null,
     [students, formData.studentId, formData.academicSession]
   );
-
   const classes = useMemo(
     () => [...new Set(students.map((student) => student.className))]
       .filter(Boolean)
       .sort((a, b) => a.localeCompare(b)),
     [students]
   );
-
   const filteredStudents = useMemo(() => {
     const search = admissionSearch.trim().toLowerCase();
     if (!search && !selectedClass) return [];
-
     return students.filter((student) => {
       const matchesAdmission = !search || student.studentId.toLowerCase().includes(search);
       const matchesClass = !selectedClass || student.className === selectedClass;
       return matchesAdmission && matchesClass;
     }).slice(0, 10);
   }, [students, admissionSearch, selectedClass]);
-
   const getStudentTuitionPaid = useCallback(
     (studentId, academicSession, excludeId = null) => {
       const student = students.find((item) =>
@@ -286,15 +249,12 @@ function useFeePayment() {
         item.academicSession === academicSession
       );
       if (!student) return 0;
-
       const firstMonth = getFirstApplicableAcademicMonth(
         student.admissionDate,
         academicSession
       );
       if (firstMonth === null || firstMonth > 12) return 0;
-
       const paidMonthSet = new Set();
-
       payments
         .filter((payment) =>
           payment.studentId === String(studentId) &&
@@ -313,36 +273,29 @@ function useFeePayment() {
             }
           });
         });
-
       return paidMonthSet.size * student.monthlyTuitionFee;
     },
     [payments, students]
   );
-
   const totalPaid = selectedStudent
     ? getStudentTuitionPaid(selectedStudent.studentId, formData.academicSession, editingId)
     : 0;
-
   const selectedFirstMonth = selectedStudent
     ? getFirstApplicableAcademicMonth(
         selectedStudent.admissionDate,
         formData.academicSession
       )
     : null;
-
   const selectedMonthsToDate = formData.academicSession === getCurrentAcademicSession()
     ? getCurrentAcademicMonth()
     : 12;
-
   const selectedTuitionDue = selectedStudent &&
     selectedStudent.totalFee != null &&
     selectedFirstMonth !== null &&
     selectedFirstMonth <= selectedMonthsToDate
       ? (selectedMonthsToDate - selectedFirstMonth + 1) * selectedStudent.monthlyTuitionFee
       : 0;
-
   const pendingAmount = Math.max(0, selectedTuitionDue - totalPaid);
-
   const getMonthPaid = useCallback(
     (studentId, academicSession, monthNumber, excludeId = null) => {
       const student = students.find((item) =>
@@ -350,7 +303,6 @@ function useFeePayment() {
         item.academicSession === academicSession
       );
       if (!student) return 0;
-
       return payments.some((payment) =>
         payment.id !== excludeId &&
         payment.studentId === String(studentId) &&
@@ -360,35 +312,28 @@ function useFeePayment() {
     },
     [payments, students]
   );
-
   const isFutureMonth = useCallback((monthNumber) => {
     if (formData.academicSession !== getCurrentAcademicSession()) return false;
     return Number(monthNumber) > getCurrentAcademicMonth();
   }, [formData.academicSession]);
-
   const isBeforeAdmissionMonth = useCallback((monthNumber) => {
     if (!selectedStudent) return false;
-
     const firstApplicableMonth = getFirstApplicableAcademicMonth(
       selectedStudent.admissionDate,
       formData.academicSession
     );
-
     return (
       firstApplicableMonth !== null &&
       firstApplicableMonth <= 12 &&
       Number(monthNumber) < firstApplicableMonth
     );
   }, [selectedStudent, formData.academicSession]);
-
   const getMonthPending = useCallback((monthNumber) => {
     if (!selectedStudent || isFutureMonth(monthNumber)) return 0;
-
     const firstApplicableMonth = getFirstApplicableAcademicMonth(
       selectedStudent.admissionDate,
       formData.academicSession
     );
-
     // Months before the student's admission are not tuition months.
     if (
       firstApplicableMonth === null ||
@@ -397,7 +342,6 @@ function useFeePayment() {
     ) {
       return 0;
     }
-
     const paid = getMonthPaid(
       selectedStudent.studentId,
       formData.academicSession,
@@ -406,31 +350,25 @@ function useFeePayment() {
     );
     return Math.max(0, selectedStudent.monthlyTuitionFee - paid);
   }, [selectedStudent, formData.academicSession, editingId, getMonthPaid, isFutureMonth]);
-
   const selectedMonthsDue = useMemo(
     () => formData.feeMonths.reduce((sum, monthNumber) => sum + getMonthPending(monthNumber), 0),
     [formData.feeMonths, getMonthPending]
   );
-
   // Status is based on tuition being paid through the current month,
   // not on whether the full year's tuition has already been collected.
   const feeStatus = useMemo(() => {
     if (!selectedStudent) return "Pending";
     if (selectedStudent.totalFee == null) return "Fee Not Set";
-
     const monthsToCheck = formData.academicSession === getCurrentAcademicSession()
       ? getCurrentAcademicMonth()
       : 12;
-
     const firstApplicableMonth = getFirstApplicableAcademicMonth(
       selectedStudent.admissionDate,
       formData.academicSession
     );
-
     if (firstApplicableMonth === null || firstApplicableMonth > monthsToCheck) {
       return "No Tuition Due";
     }
-
     const dueMonths = Array.from(
       { length: Math.max(0, monthsToCheck - firstApplicableMonth + 1) },
       (_, index) => firstApplicableMonth + index
@@ -443,11 +381,9 @@ function useFeePayment() {
         editingId
       ) > 0
     ).length;
-
     if (paidCount === dueMonths.length) return "Paid";
     return paidCount > 0 ? "Partial" : "Pending";
   }, [selectedStudent, formData.academicSession, getMonthPaid, editingId]);
-
   const additionalChargesTotal = useMemo(
     () => formData.extraCharges.reduce(
       (sum, charge) => sum + Math.max(0, Number(charge.amount) || 0),
@@ -455,9 +391,7 @@ function useFeePayment() {
     ),
     [formData.extraCharges]
   );
-
   const payableAmount = selectedMonthsDue + additionalChargesTotal;
-
   // Keep Amount Paid synchronized with the calculated payable amount.
   // The user only needs to review the total and click Save Payment.
   useEffect(() => {
@@ -468,20 +402,17 @@ function useFeePayment() {
         : { ...previous, amount: nextAmount };
     });
   }, [payableAmount]);
-
   const loadStudents = useCallback(async (session = DEFAULT_SESSION) => {
     const result = await requestApi(
       `/payment-students?academic_session=${encodeURIComponent(session)}`
     );
     setStudents(getRecords(result).map(mapStudent));
   }, []);
-
   const loadPayments = useCallback(async (session) => {
     const suffix = session ? `?academic_session=${encodeURIComponent(session)}` : "";
     const result = await requestApi(`/payments${suffix}`);
     setPayments(getRecords(result).map(mapPayment));
   }, []);
-
   const loadData = useCallback(async (session = formData.academicSession) => {
     setLoading(true);
     setErrorMessage("");
@@ -498,11 +429,58 @@ function useFeePayment() {
       setLoading(false);
     }
   }, [formData.academicSession, loadStudents, loadPayments]);
-
   useEffect(() => {
-    loadData();
-  }, [loadData]);
+  let active = true;
 
+  const loadProfileSession = async () => {
+    try {
+      const result = await requestApi("/profile");
+
+      const session = String(
+        result?.data?.academic_session || ""
+      ).trim();
+
+      if (!/^\d{4}-\d{4}$/.test(session)) {
+        throw new Error(
+          "Please save a valid Academic Session in School Profile first."
+        );
+      }
+
+      if (!active) return;
+
+      setProfileSession(session);
+
+      setFormData((previous) => ({
+        ...previous,
+        academicSession: session,
+      }));
+    } catch (error) {
+      if (active) {
+        setErrorMessage(
+          error.message ||
+          "Unable to load the School Profile academic session."
+        );
+        setLoading(false);
+      }
+    } finally {
+      if (active) {
+        setSessionLoaded(true);
+      }
+    }
+  };
+
+  loadProfileSession();
+
+  return () => {
+    active = false;
+  };
+}, []);
+
+useEffect(() => {
+  if (!sessionLoaded || !formData.academicSession) return;
+
+  loadData(formData.academicSession);
+}, [sessionLoaded, formData.academicSession, loadData]);
   const handleChange = (eventOrName, possibleValue) => {
     const name = typeof eventOrName === "string" ? eventOrName : eventOrName.target.name;
     const value = typeof eventOrName === "string" ? possibleValue : eventOrName.target.value;
@@ -510,11 +488,9 @@ function useFeePayment() {
     setErrorMessage("");
     setSuccessMessage("");
   };
-
   const handleMonthChange = (monthNumber, checked) => {
     if (isFutureMonth(monthNumber)) return;
     if (checked && getMonthPending(monthNumber) <= 0) return;
-
     setFormData((previous) => ({
       ...previous,
       feeMonths: checked
@@ -523,7 +499,6 @@ function useFeePayment() {
     }));
     setErrorMessage("");
   };
-
   const addExtraCharge = () => {
     setFormData((previous) => ({
       ...previous,
@@ -533,7 +508,6 @@ function useFeePayment() {
       ],
     }));
   };
-
   const handleExtraChargeChange = (id, field, value) => {
     setFormData((previous) => ({
       ...previous,
@@ -542,30 +516,25 @@ function useFeePayment() {
       ),
     }));
   };
-
   const removeExtraCharge = (id) => {
     setFormData((previous) => ({
       ...previous,
       extraCharges: previous.extraCharges.filter((charge) => charge.id !== id),
     }));
   };
-
   const resetForm = () => {
-    setFormData(createEmptyForm());
-    setEditingId(null);
-    setAdmissionSearch("");
-    setSelectedClass("");
-    setErrorMessage("");
-    setSuccessMessage("");
-  };
-
+  setFormData(createEmptyForm(profileSession));
+  setEditingId(null);
+  setAdmissionSearch("");
+  setSelectedClass("");
+  setErrorMessage("");
+  setSuccessMessage("");
+};
   const handleSubmit = async (event) => {
     event.preventDefault();
     if (saving) return;
-
     setErrorMessage("");
     setSuccessMessage("");
-
     if (!selectedStudent) {
       setErrorMessage("Please search for and select a student.");
       return;
@@ -582,7 +551,6 @@ function useFeePayment() {
       setErrorMessage("Select at least one unpaid tuition month or add an additional charge.");
       return;
     }
-
     const invalidCharge = formData.extraCharges.find((charge) => {
       const amount = Number(charge.amount);
       return !charge.chargeName.trim() || charge.amount === "" || !Number.isFinite(amount) || amount < 0;
@@ -591,7 +559,6 @@ function useFeePayment() {
       setErrorMessage("Enter a name and valid amount for each additional charge, or remove the empty charge.");
       return;
     }
-
     const amount = Number(formData.amount);
     if (formData.amount === "" || !Number.isFinite(amount) || amount <= 0) {
       setErrorMessage("Enter a payment amount greater than zero.");
@@ -606,13 +573,11 @@ function useFeePayment() {
       setErrorMessage("Please select a valid payment date.");
       return;
     }
-
     const expectedAmount = Number(payableAmount.toFixed(2));
     if (Math.abs(amount - expectedAmount) > 0.009) {
       setErrorMessage(`Amount Paid must equal Total Payable (₹${expectedAmount.toFixed(2)}).`);
       return;
     }
-
     const payload = {
       student_id: selectedStudent.studentDatabaseId,
       academic_session: formData.academicSession,
@@ -627,7 +592,6 @@ function useFeePayment() {
           amount: Number(charge.amount),
         })),
     };
-
     setSaving(true);
     try {
       if (editingId !== null) {
@@ -644,14 +608,13 @@ function useFeePayment() {
         setSuccessMessage("Payment saved successfully.");
       }
       resetForm();
-      await loadData(DEFAULT_SESSION);
+      await loadData(profileSession);
     } catch (err) {
       setErrorMessage(err.message || "Unable to save the payment.");
     } finally {
       setSaving(false);
     }
   };
-
   const handleEdit = (payment) => {
     setFormData({
       ...createEmptyForm(),
@@ -673,11 +636,9 @@ function useFeePayment() {
     setErrorMessage("");
     setSuccessMessage("");
   };
-
   const handleDelete = async (id) => {
     if (deletingId !== null) return;
     if (!window.confirm("Are you sure you want to delete this payment?")) return;
-
     setDeletingId(id);
     setErrorMessage("");
     setSuccessMessage("");
@@ -692,7 +653,6 @@ function useFeePayment() {
       setDeletingId(null);
     }
   };
-
   const filteredPayments = useMemo(() => {
     const search = searchTerm.trim().toLowerCase();
     return payments.filter((payment) =>
@@ -702,7 +662,6 @@ function useFeePayment() {
       payment.receiptNumber.toLowerCase().includes(search)
     );
   }, [payments, searchTerm]);
-
   const getPaymentSummary = (studentId, academicSession) => {
     const student = students.find((item) =>
       item.studentId === String(studentId) && item.academicSession === academicSession
@@ -710,7 +669,6 @@ function useFeePayment() {
     if (!student || student.totalFee == null) {
       return { totalFee: 0, totalPaid: 0, pendingAmount: 0, feeStatus: "Fee Not Set" };
     }
-
     const firstApplicableMonth = getFirstApplicableAcademicMonth(
       student.admissionDate,
       academicSession
@@ -718,7 +676,6 @@ function useFeePayment() {
     const monthsToCheck = academicSession === getCurrentAcademicSession()
       ? getCurrentAcademicMonth()
       : 12;
-
     if (firstApplicableMonth === null || firstApplicableMonth > monthsToCheck) {
       return {
         totalFee: 0,
@@ -727,12 +684,10 @@ function useFeePayment() {
         feeStatus: "No Tuition Due",
       };
     }
-
     const dueMonthCount = monthsToCheck - firstApplicableMonth + 1;
     const totalFeeDue = dueMonthCount * student.monthlyTuitionFee;
     const paid = getStudentTuitionPaid(studentId, academicSession);
     const pending = Math.max(0, totalFeeDue - paid);
-
     return {
       totalFee: totalFeeDue,
       totalPaid: paid,
@@ -740,11 +695,12 @@ function useFeePayment() {
       feeStatus: pending === 0 ? "Paid" : paid > 0 ? "Partial" : "Pending",
     };
   };
-
   return {
     students,
     payments,
     formData,
+    profileSession,
+    sessionLoaded,
     editingId,
     searchTerm,
     selectedStudent,
@@ -785,5 +741,4 @@ function useFeePayment() {
     loadData,
   };
 }
-
 export default useFeePayment;

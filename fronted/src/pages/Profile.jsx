@@ -25,30 +25,14 @@ function Profile() {
 
   const [showResetConfirmation, setShowResetConfirmation] = useState(false);
   const [confirmationText, setConfirmationText] = useState("");
-  const [copied, setCopied] = useState(false);
 
-  // Copy the school's unique code.
-  const handleCopySchoolCode = async () => {
-    if (!profile.schoolCode) return;
-
-    try {
-      await navigator.clipboard.writeText(profile.schoolCode);
-      setCopied(true);
-
-      setTimeout(() => {
-        setCopied(false);
-      }, 2000);
-    } catch (error) {
-      console.error("Unable to copy school code:", error);
-      window.alert("Unable to copy the School Code. Please copy it manually.");
-    }
-  };
-
+  // Open reset confirmation.
   const openResetConfirmation = () => {
     setConfirmationText("");
     setShowResetConfirmation(true);
   };
 
+  // Close reset confirmation.
   const closeResetConfirmation = () => {
     if (isResetting) return;
 
@@ -56,6 +40,7 @@ function Profile() {
     setShowResetConfirmation(false);
   };
 
+  // Confirm permanent data reset.
   const confirmReset = async () => {
     if (confirmationText !== "RESET" || isResetting) return;
 
@@ -78,6 +63,7 @@ function Profile() {
 
   return (
     <div className={styles.profilePage}>
+      {/* PAGE HEADER */}
       <div className={styles.pageHeader}>
         <div>
           <h1>School Profile</h1>
@@ -87,20 +73,23 @@ function Profile() {
         </div>
       </div>
 
+      {/* SUCCESS MESSAGE */}
       {saved && (
         <div className={styles.successMessage} role="status">
           School profile saved successfully!
         </div>
       )}
 
+      {/* GENERAL ERROR */}
       {errors.general && (
         <div className={styles.errorMessage} role="alert">
           {errors.general}
         </div>
       )}
 
+      {/* SCHOOL PROFILE FORM */}
       <form onSubmit={handleSubmit}>
-        {/* School Information */}
+        {/* SCHOOL INFORMATION */}
         <section className={styles.card}>
           <div className={styles.sectionHeader}>
             <h2>School Information</h2>
@@ -110,34 +99,8 @@ function Profile() {
             </p>
           </div>
 
-          {/* School Code */}
-          <div className={styles.schoolCodeBox}>
-            <div className={styles.schoolCodeInfo}>
-              <label>School Code</label>
-
-              <div className={styles.schoolCodeValue}>
-                {isLoading
-                  ? "Loading..."
-                  : profile.schoolCode || "School Code unavailable"}
-              </div>
-
-              <small className={styles.helpText}>
-                Keep this unique code safe. Students need it to log in to
-                their accounts.
-              </small>
-            </div>
-
-            <button
-              type="button"
-              className={styles.copyCodeButton}
-              onClick={handleCopySchoolCode}
-              disabled={isLoading || !profile.schoolCode}
-            >
-              {copied ? "Copied!" : "Copy Code"}
-            </button>
-          </div>
-
           <div className={styles.formGrid}>
+            {/* SCHOOL NAME */}
             <div className={styles.formGroup}>
               <label htmlFor="schoolName">
                 School Name <span>*</span>
@@ -160,8 +123,11 @@ function Profile() {
               )}
             </div>
 
+            {/* PRINCIPAL NAME */}
             <div className={styles.formGroup}>
-              <label htmlFor="principalName">Principal's Name</label>
+              <label htmlFor="principalName">
+                Principal's Name
+              </label>
 
               <input
                 id="principalName"
@@ -173,6 +139,7 @@ function Profile() {
               />
             </div>
 
+            {/* ACADEMIC SESSION */}
             <div className={styles.formGroup}>
               <label htmlFor="academicSession">
                 Current Academic Session <span>*</span>
@@ -204,8 +171,11 @@ function Profile() {
               )}
             </div>
 
+            {/* SCHOOL ADDRESS */}
             <div className={`${styles.formGroup} ${styles.fullWidth}`}>
-              <label htmlFor="address">School Address</label>
+              <label htmlFor="address">
+                School Address
+              </label>
 
               <textarea
                 id="address"
@@ -217,8 +187,11 @@ function Profile() {
               />
             </div>
 
+            {/* CONTACT NUMBER */}
             <div className={styles.formGroup}>
-              <label htmlFor="phone">Contact Number</label>
+              <label htmlFor="phone">
+                Contact Number
+              </label>
 
               <input
                 id="phone"
@@ -236,17 +209,24 @@ function Profile() {
               )}
             </div>
 
+            {/* ADMIN EMAIL - READ ONLY */}
             <div className={styles.formGroup}>
-              <label htmlFor="email">Email Address</label>
+              <label htmlFor="email">
+                Admin Email Address
+              </label>
 
               <input
                 id="email"
                 name="email"
                 type="email"
                 value={profile.email}
-                onChange={handleChange}
-                placeholder="school@example.com"
+                readOnly
+                aria-readonly="true"
               />
+
+              <small className={styles.helpText}>
+                This email belongs to the currently logged-in admin account.
+              </small>
 
               {errors.email && (
                 <small className={styles.fieldError}>
@@ -257,17 +237,22 @@ function Profile() {
           </div>
         </section>
 
-        {/* School Logo */}
+        {/* SCHOOL LOGO */}
         <section className={styles.card}>
           <div className={styles.sectionHeader}>
             <h2>School Logo</h2>
-            <p>Upload a logo to personalize your school's receipts.</p>
+            <p>
+              Upload a logo to personalize your school's receipts.
+            </p>
           </div>
 
           <div className={styles.logoSection}>
             <div className={styles.logoPreview}>
               {profile.logo ? (
-                <img src={profile.logo} alt="School logo preview" />
+                <img
+                  src={profile.logo}
+                  alt="School logo preview"
+                />
               ) : (
                 <span aria-label="School building">🏫</span>
               )}
@@ -300,7 +285,7 @@ function Profile() {
           </div>
         </section>
 
-        {/* Principal's Signature */}
+        {/* PRINCIPAL'S SIGNATURE */}
         <section className={styles.card}>
           <div className={styles.sectionHeader}>
             <h2>Principal's Signature</h2>
@@ -352,7 +337,7 @@ function Profile() {
           </div>
         </section>
 
-        {/* Form Actions */}
+        {/* FORM ACTIONS */}
         <div className={styles.formActions}>
           <button
             type="button"
@@ -362,13 +347,16 @@ function Profile() {
             Clear Form
           </button>
 
-          <button type="submit" className={styles.saveButton}>
+          <button
+            type="submit"
+            className={styles.saveButton}
+          >
             Save School Profile
           </button>
         </div>
       </form>
 
-      {/* Danger Zone */}
+      {/* DANGER ZONE */}
       <section className={styles.dangerZone}>
         <div className={styles.dangerHeader}>
           <h2>Danger Zone</h2>
@@ -404,7 +392,7 @@ function Profile() {
           </button>
         </div>
 
-        {/* Reset Confirmation */}
+        {/* RESET CONFIRMATION */}
         {showResetConfirmation && (
           <div className={styles.confirmDialog}>
             <h3>Confirm Permanent Reset</h3>

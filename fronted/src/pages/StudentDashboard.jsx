@@ -489,19 +489,6 @@ function StudentDashboard() {
                   </div>
 
                   <div className="student-fee-card">
-                    <div className="student-fee-icon blue">
-                      ▤
-                    </div>
-                    <span>Annual Tuition</span>
-                    <h3>
-                      {formatCurrency(
-                        feeOverview?.annualTuitionFee
-                      )}
-                    </h3>
-                    <small>Annual fee</small>
-                  </div>
-
-                  <div className="student-fee-card">
                     <div className="student-fee-icon green">
                       ✓
                     </div>
@@ -836,13 +823,6 @@ function StudentDashboard() {
                   <span>Monthly Tuition</span>
                   <h3>{formatCurrency(feeOverview?.monthlyTuitionFee)}</h3>
                   <small>Monthly fee</small>
-                </div>
-
-                <div className="student-fee-card">
-                  <div className="student-fee-icon blue">▤</div>
-                  <span>Annual Tuition</span>
-                  <h3>{formatCurrency(feeOverview?.annualTuitionFee)}</h3>
-                  <small>Annual fee</small>
                 </div>
 
                 <div className="student-fee-card">
