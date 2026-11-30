@@ -1,45 +1,63 @@
 
-const nodemailer = require("nodemailer");
+const BREVO_API_URL = "https://api.brevo.com/v3";
 
-// Check SMTP configuration
-console.log("SMTP configuration check:", {
-  hostLoaded: Boolean(process.env.BREVO_SMTP_HOST),
-  userLoaded: Boolean(process.env.BREVO_SMTP_USER),
-  passLoaded: Boolean(process.env.BREVO_SMTP_PASS),
-  passLength: process.env.BREVO_SMTP_PASS?.length,
-});
-
-// Create Brevo SMTP transporter
-const transporter = nodemailer.createTransport({
-  host: process.env.BREVO_SMTP_HOST,
-  port: Number(process.env.BREVO_SMTP_PORT) || 587,
-  secure: false, // Use STARTTLS on port 587
-  auth: {
-    user: process.env.BREVO_SMTP_USER,
-    pass: process.env.BREVO_SMTP_PASS,
-  },
-});
-
-// Send an email
 async function sendEmail({ to, subject, text, html }) {
-  return transporter.sendMail({
-    from: {
-      name: "School Management System",
-      address: process.env.BREVO_SENDER_EMAIL,
+  const apiKey = process.env.BREVO_API_KEY;
+  const senderEmail = process.env.BREVO_SENDER_EMAIL;
+
+  if (!apiKey || !senderEmail) {
+    throw new Error("Brevo API key or sender email is missing.");
+  }
+
+  const response = await fetch(`${BREVO_API_URL}/smtp/email`, {
+    method: "POST",
+    headers: {
+      "api-key": apiKey,
+      "accept": "application/json",
+      "content-type": "application/json",
     },
-    to,
-    subject,
-    text,
-    html,
+    body: JSON.stringify({
+      sender: {
+        name: "School Management System",
+        email: senderEmail,
+      },
+      to: [{ email: to }],
+      subject,
+      textContent: text,
+      htmlContent: html,
+    }),
   });
+
+  const result = await response.json().catch(() => ({}));
+
+  if (!response.ok) {
+    throw new Error(
+      `Brevo API error (${response.status}): ${JSON.stringify(result)}`
+    );
+  }
+
+  return {
+    accepted: [to],
+    rejected: [],
+    messageId: result.messageId,
+  };
 }
 
-// Verify SMTP connection
 async function verifySmtpConnection() {
-  return transporter.verify();
+  const response = await fetch(`${BREVO_API_URL}/account`, {
+    headers: {
+      "api-key": process.env.BREVO_API_KEY,
+      "accept": "application/json",
+    },
+  });
+
+  if (!response.ok) {
+    throw new Error(`Brevo API verification failed: ${response.status}`);
+  }
+
+  return true;
 }
 
-// Export both functions
 module.exports = {
   sendEmail,
   verifySmtpConnection,
