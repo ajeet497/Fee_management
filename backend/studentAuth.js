@@ -2,8 +2,8 @@ const express = require("express");
 const bcrypt = require("bcryptjs");
 const jwt = require("jsonwebtoken");
 const crypto = require("crypto");
-const nodemailer = require("nodemailer");
 const { db } = require("./db");
+const { sendEmail } = require("./emailService");
 
 const router = express.Router();
 
@@ -18,30 +18,15 @@ if (!JWT_SECRET || JWT_SECRET.length < 32) {
 }
 
 // ==========================================
-// EMAIL CONFIGURATION (BREVO SMTP)
+// EMAIL CONFIGURATION (BREVO HTTPS API)
 // ==========================================
 
-const smtpHost = process.env.BREVO_SMTP_HOST;
-const smtpPort = Number(process.env.BREVO_SMTP_PORT || 587);
-const smtpUser = process.env.BREVO_SMTP_USER;
-const smtpPass = process.env.BREVO_SMTP_PASS;
+const brevoApiKey = process.env.BREVO_API_KEY;
 const senderEmail = process.env.BREVO_SENDER_EMAIL;
 
-const mailer =
-  smtpHost && smtpUser && smtpPass && senderEmail
-    ? nodemailer.createTransport({
-        host: smtpHost,
-        port: smtpPort,
-        secure: smtpPort === 465,
-        auth: {
-          user: smtpUser,
-          pass: smtpPass,
-        },
-        connectionTimeout: 15000,
-        greetingTimeout: 15000,
-        socketTimeout: 20000,
-      })
-    : null;
+function isStudentEmailConfigured() {
+  return Boolean(brevoApiKey && senderEmail);
+}
 
 // ==========================================
 // CUSTOM ERROR HANDLER
@@ -113,32 +98,37 @@ function genericOtpResponse(res) {
 // ==========================================
 
 async function sendStudentOtpEmail(email, otp, purpose) {
-  if (!mailer) {
-    throw new Error("Brevo SMTP is not configured.");
+  if (!isStudentEmailConfigured()) {
+    throw new Error("Brevo API key or sender email is missing.");
   }
 
   const action =
-    purpose === "signup" ? "complete your student registration" : "reset your student portal password";
+    purpose === "signup"
+      ? "complete your student registration"
+      : "reset your student portal password";
 
-  await mailer.sendMail({
-    from: senderEmail,
+  const text =
+    `Your OTP to ${action} is ${otp}.\n\n` +
+    `This code expires in ${OTP_TTL_MINUTES} minutes. ` +
+    "Do not share this code with anyone. If you did not request this code, you can ignore this email.";
+
+  const html = `
+    <div style="font-family:Arial,sans-serif;max-width:520px;margin:auto;padding:24px;color:#222">
+      <h2 style="margin-bottom:12px">Student Portal Verification</h2>
+      <p>Use this verification code to ${action}:</p>
+      <div style="font-size:30px;font-weight:bold;letter-spacing:8px;padding:16px;background:#f3f4f6;text-align:center;border-radius:8px">
+        ${otp}
+      </div>
+      <p>This code expires in ${OTP_TTL_MINUTES} minutes.</p>
+      <p style="color:#666;font-size:13px">Do not share this code with anyone. If you did not request it, ignore this email.</p>
+    </div>
+  `;
+
+  return sendEmail({
     to: email,
     subject: "Your Student Portal Verification Code",
-    text:
-      `Your OTP to ${action} is ${otp}.\n\n` +
-      `This code expires in ${OTP_TTL_MINUTES} minutes. ` +
-      "Do not share this code with anyone. If you did not request this code, you can ignore this email.",
-    html: `
-      <div style="font-family:Arial,sans-serif;max-width:520px;margin:auto;padding:24px;color:#222">
-        <h2 style="margin-bottom:12px">Student Portal Verification</h2>
-        <p>Use this verification code to ${action}:</p>
-        <div style="font-size:30px;font-weight:bold;letter-spacing:8px;padding:16px;background:#f3f4f6;text-align:center;border-radius:8px">
-          ${otp}
-        </div>
-        <p>This code expires in ${OTP_TTL_MINUTES} minutes.</p>
-        <p style="color:#666;font-size:13px">Do not share this code with anyone. If you did not request it, ignore this email.</p>
-      </div>
-    `,
+    text,
+    html,
   });
 }
 
@@ -177,7 +167,7 @@ async function findUniqueStudentByAdmissionAndEmail(admissionNumber, email) {
 // ==========================================
 
 async function requestStudentOtp({ admissionNumber, email, purpose }) {
-  if (!mailer) {
+  if (!isStudentEmailConfigured()) {
     throw new AppError(
       "Email service is not configured. Please contact the school administrator.",
       503
