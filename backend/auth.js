@@ -432,7 +432,7 @@ router.post("/forgot-password", async (req, res) => {
 
     return res.status(200).json(genericResponse);
   } catch (error) {
-    console.error("Forgot password error:", error.message);
+    console.error("Forgot password error:", error);
     return res.status(200).json(genericResponse);
   }
 });
