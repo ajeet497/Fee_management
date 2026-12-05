@@ -2514,6 +2514,7 @@ app.get("/api/payments", authenticateAdmin, async (req, res) => {
         p.student_id,
         s.admission_number,
         s.student_name,
+        s.father_name,
         s.class_id,
         c.class_name,
         c.section,
@@ -2567,6 +2568,7 @@ app.get("/api/payments", authenticateAdmin, async (req, res) => {
           studentId: String(payment.admission_number),
           studentDatabaseId: payment.student_id,
           studentName: payment.student_name,
+          fatherName: payment.father_name || "",
           className: payment.section
             ? `${payment.class_name} - Section ${payment.section}`
             : payment.class_name,
